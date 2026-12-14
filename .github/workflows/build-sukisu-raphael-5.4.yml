@@ -1,0 +1,124 @@
+name: build-raphael-5.4-sukisu
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 240
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison flex libssl-dev libelf-dev device-tree-compiler \
+            clang lld llvm gcc-aarch64-linux-gnu make zip unzip curl cpio perl git
+
+      - name: Integrate SukiSU-Nova (builtin)
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch builtin https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
+          ln -sfn ../KernelSU/kernel drivers/kernelsu
+          grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
+          grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || printf '\nsource "drivers/kernelsu/Kconfig"\n' >> drivers/Kconfig
+          DEFCONFIG=arch/arm64/configs/raphael_defconfig
+          sed -i '/^CONFIG_KSU=/d;/^# CONFIG_KSU /d' "$DEFCONFIG"
+          printf '\nCONFIG_KSU=y\n' >> "$DEFCONFIG"
+          grep -q '^CONFIG_KALLSYMS=y' "$DEFCONFIG" || echo 'CONFIG_KALLSYMS=y' >> "$DEFCONFIG"
+          grep -q '^CONFIG_KALLSYMS_ALL=y' "$DEFCONFIG" || echo 'CONFIG_KALLSYMS_ALL=y' >> "$DEFCONFIG"
+          sed -i 's/^CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y/# CONFIG_KSU_HACK_ARM64_BRANCH_LINK is not set/' "$DEFCONFIG" || true
+          sed -i 's/^CONFIG_KSU_THRONE_TRACKER_ALWAYS_THREADED=y/# CONFIG_KSU_THRONE_TRACKER_ALWAYS_THREADED is not set/' "$DEFCONFIG" || true
+
+      - name: Configure
+        run: |
+          make -j"$(nproc)" O=out ARCH=arm64 \
+            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- \
+            raphael_defconfig
+
+      - name: Build Image, dtbs and dtbo.img
+        run: |
+          make -j"$(nproc)" O=out ARCH=arm64 \
+            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- \
+            Image dtbs
+          make -j"$(nproc)" O=out ARCH=arm64 \
+            CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm \
+            OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+            CROSS_COMPILE=aarch64-linux-gnu- CLANG_TRIPLE=aarch64-linux-gnu- \
+            arch/arm64/boot/dts/qcom/dtbo.img || true
+
+      - name: Package AnyKernel3
+        run: |
+          set -euo pipefail
+          KREL=$(cat out/include/config/kernel.release)
+          test -f out/arch/arm64/boot/Image.gz
+          test -f out/arch/arm64/boot/dts/qcom/sm8150-v2.dtb
+          curl -fsSL -o ak3.zip https://github.com/osm0sis/AnyKernel3/archive/refs/heads/master.zip
+          unzip -q ak3.zip
+          mv AnyKernel3-master ak3
+          cp out/arch/arm64/boot/Image.gz ak3/Image.gz
+          cp out/arch/arm64/boot/dts/qcom/sm8150-v2.dtb ak3/dtb
+          if [ -f out/arch/arm64/boot/dts/qcom/dtbo.img ]; then cp out/arch/arm64/boot/dts/qcom/dtbo.img ak3/dtbo.img; fi
+          cat > ak3/anykernel.sh <<'EOF'
+          properties() { '
+          kernel.string=Zundamon 5.4.302 + SukiSU-Nova builtin (raphael) uname: __KREL__
+          do.devicecheck=1
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=raphael
+          device.name2=raphaelin
+          supported.versions=
+          supported.patchlevels=
+          '; }
+
+          BLOCK=/dev/block/bootdevice/by-name/boot;
+          IS_SLOT_DEVICE=0;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+
+          . tools/ak3-core.sh;
+
+          split_boot;
+          flash_boot;
+
+          if [ -f "$AKHOME/dtbo.img" ]; then
+            flash_generic dtbo;
+          fi;
+          EOF
+          sed -i "s|__KREL__|${KREL}|g" ak3/anykernel.sh
+          ZIPNAME="Zundamon-5.4.302-SukiSU-raphael-${GITHUB_RUN_NUMBER}.zip"
+          (cd ak3 && zip -r9 "../${ZIPNAME}" . -x '*.git*')
+          sha256sum "${ZIPNAME}" > "${ZIPNAME}.sha256"
+          echo "ZIPNAME=${ZIPNAME}" >> "$GITHUB_ENV"
+          ls -lh "${ZIPNAME}" "${ZIPNAME}.sha256"
+
+      - name: Upload flashable zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: raphael-5.4-sukisu-flashable
+          path: |
+            Zundamon-5.4.302-SukiSU-raphael-*.zip
+            Zundamon-5.4.302-SukiSU-raphael-*.zip.sha256
+          if-no-files-found: error
+
+      - name: Upload raw images and config
+        uses: actions/upload-artifact@v4
+        with:
+          name: raphael-5.4-sukisu-images
+          path: |
+            out/arch/arm64/boot/Image.gz
+            out/arch/arm64/boot/dts/qcom/sm8150-v2.dtb
+            out/arch/arm64/boot/dts/qcom/dtbo.img
+            out/.config
+          if-no-files-found: warn
