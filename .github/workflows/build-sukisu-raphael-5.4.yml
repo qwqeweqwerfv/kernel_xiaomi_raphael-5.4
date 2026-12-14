@@ -23,7 +23,7 @@ jobs:
       - name: Integrate SukiSU-Nova (builtin)
         run: |
           set -euo pipefail
-          git clone --depth 1 --branch builtin https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
+          git clone --depth 1 --branch builtin-new https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
           grep -q 'drivers/kernelsu/Kconfig' drivers/Kconfig || printf '\nsource "drivers/kernelsu/Kconfig"\n' >> drivers/Kconfig
@@ -70,7 +70,7 @@ jobs:
           if [ -f out/arch/arm64/boot/dts/qcom/dtbo.img ]; then cp out/arch/arm64/boot/dts/qcom/dtbo.img ak3/dtbo.img; fi
           cat > ak3/anykernel.sh <<'EOF'
           properties() { '
-          kernel.string=Zundamon 5.4.302 + SukiSU-Nova builtin (raphael) uname: __KREL__
+          kernel.string=Zundamon 5.4.302 + SukiSU-Nova builtin-new (raphael) uname: __KREL__
           do.devicecheck=1
           do.modules=0
           do.systemless=0
@@ -122,3 +122,4 @@ jobs:
             out/arch/arm64/boot/dts/qcom/dtbo.img
             out/.config
           if-no-files-found: warn
+
