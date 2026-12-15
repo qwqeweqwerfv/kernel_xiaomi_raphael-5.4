@@ -23,6 +23,12 @@ jobs:
       - name: Integrate SukiSU-Nova (builtin)
         run: |
           set -euo pipefail
+          # drop the bundled staging/kernelsu from the snapshot
+          if [ -d drivers/staging/kernelsu ]; then
+            sed -i '/kernelsu/d' drivers/staging/Makefile || true
+            sed -i '/kernelsu/d' drivers/staging/Kconfig || true
+            rm -rf drivers/staging/kernelsu
+          fi
           git clone --depth 1 --branch builtin-new https://github.com/SukiSU-Nova/SukiSU-Nova.git KernelSU
           ln -sfn ../KernelSU/kernel drivers/kernelsu
           grep -q 'kernelsu' drivers/Makefile || printf '\nobj-$(CONFIG_KSU) += kernelsu/\n' >> drivers/Makefile
