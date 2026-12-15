@@ -66,12 +66,11 @@ jobs:
         run: |
           set -euo pipefail
           KREL=$(cat out/include/config/kernel.release)
-          test -f out/arch/arm64/boot/Image.gz
           test -f out/arch/arm64/boot/dts/qcom/sm8150-v2.dtb
           curl -fsSL -o ak3.zip https://github.com/osm0sis/AnyKernel3/archive/refs/heads/master.zip
           unzip -q ak3.zip
           mv AnyKernel3-master ak3
-          cp out/arch/arm64/boot/Image.gz ak3/Image.gz
+          if [ -f out/arch/arm64/boot/Image.gz ]; then cp out/arch/arm64/boot/Image.gz ak3/Image.gz; else gzip -9 -c out/arch/arm64/boot/Image > ak3/Image.gz; fi
           cp out/arch/arm64/boot/dts/qcom/sm8150-v2.dtb ak3/dtb
           if [ -f out/arch/arm64/boot/dts/qcom/dtbo.img ]; then cp out/arch/arm64/boot/dts/qcom/dtbo.img ak3/dtbo.img; fi
           cat > ak3/anykernel.sh <<'EOF'
